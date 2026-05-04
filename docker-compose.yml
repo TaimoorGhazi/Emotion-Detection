@@ -1,0 +1,88 @@
+# =============================================================================
+# CONFIGURATION GUIDE
+# =============================================================================
+# MACRO_PROVIDER:  "none" (disabled) | "deepface" (face emotion detection)
+#
+# MICRO_PROVIDER choices & matching config:
+#   ┌─────────────────────┬──────────────────────────────────────────────────┬───────────────────────────────────────┐
+#   │ MICRO_PROVIDER      │ MICRO_MODEL_PATH                               │ MICRO_LABELS                          │
+#   ├─────────────────────┼──────────────────────────────────────────────────┼───────────────────────────────────────┤
+#   │ student_resnet18    │ /models/student_resnet18/data.pkl               │ ["negative","positive","neutral"]     │
+#   │ new_student_resnet18│ /models/new_student_resnet18.pth                │ ["negative","positive","neutral"]     │
+#   │ resnet50_sentiment  │ /models/checkpoint_epoch_85.pth                 │ ["negative","positive","neutral"]     │
+#   │ micron_bert         │ /models/micron_bert_mer_final.pth               │ ["negative","positive","surprise"]    │
+#   └─────────────────────┴──────────────────────────────────────────────────┴───────────────────────────────────────┘
+#
+# CONFLICT_STRATEGY:  "micro_only" (when macro=none) | "confidence" | "weighted"
+# =============================================================================
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: emotion_backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - emotion_uploads:/data/uploads
+      - emotion_frames:/data/frames
+      # ── Model volumes ────
+      - ./backend/models/best.pt:/models/best.pt:ro
+    environment:
+      - PYTHONPATH=/app
+      - UPLOAD_DIR=/data/uploads
+      - FRAMES_DIR=/data/frames
+      - FRAME_SAMPLING_FPS=4.0
+      - MAX_FRAMES=120
+      - DETECTOR_BACKEND=opencv
+      - ENFORCE_DETECTION=false
+
+      # ── Macro (toggle: "none" to disable, "deepface" to enable) ────
+      - MACRO_PROVIDER=deepface
+
+      # ── Micro model selection ──────────────────────────────────────
+      - MICRO_ENABLED=true
+      - MICRO_ALLOW_UNSAFE_PICKLE=true
+
+      ## >>> ACTIVE MODEL: student_mobilenetv3 <<<
+      - MICRO_PROVIDER=student_mobilenetv3
+      - MICRO_MODEL_PATH=/models/best.pt
+      - MICRO_LABELS=["negative","neutral","positive"]
+
+      - MICRO_INPUT_SIZE=224
+      - MICRO_MAX_FRAMES=24
+
+      # ── Conflict resolution ────────────────────────────────────────
+      - CONFLICT_STRATEGY=smart_weighted
+      - MACRO_WEIGHT=0.6
+      - MICRO_WEIGHT=0.4
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=5)"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: emotion_frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    environment:
+      - VITE_API_URL=http://localhost:8000/api/v1
+      - VITE_BACKEND_ORIGIN=http://localhost:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  emotion_uploads:
+  emotion_frames:

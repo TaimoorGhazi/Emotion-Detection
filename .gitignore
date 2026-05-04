@@ -1,0 +1,9 @@
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+backend/runtime/uploads/*
+backend/runtime/frames/*
+!backend/runtime/uploads/.gitkeep
+!backend/runtime/frames/.gitkeep
